@@ -11,14 +11,17 @@ from app.memory import (
     resolve_user_id,
 )
 from app.mongo import get_short_term_memory_checkpointer
+from app.rag import format_rag_context
 
-# --- Model Definition ---
-# OpenAI API key configured in .env file
+# --- 模型定义 ---
+# OpenAI API 密钥在 .env 文件中配置
 model = ChatOpenAI(model="gpt-4o-mini")
 
 
-# --- Graph State Definition ---
+# --- 图状态定义 ---
 class DraftReviewState(MessagesState):
+    """人工审核草稿流程的图状态：保存用户请求、人工反馈、审批状态与助手回复。"""
+
     human_request: str
     human_comment: Optional[str]
     status: Literal["approved", "feedback"]
@@ -26,6 +29,7 @@ class DraftReviewState(MessagesState):
 
 
 def _memory_system_prefix(config: RunnableConfig) -> str:
+    """拼装长期记忆前缀，注入到草稿/定稿节点的系统提示中。"""
     user_id = resolve_user_id(config)
     context = format_long_term_context(user_id)
     if not context:
@@ -33,47 +37,59 @@ def _memory_system_prefix(config: RunnableConfig) -> str:
     return f"{context}\n\n"
 
 
-# --- Graph Nodes Definition ---
-def assistant_draft(
-    state: DraftReviewState, config: RunnableConfig
-) -> DraftReviewState:
+def _rag_system_prefix(query: str | None) -> str:
+    """按当前用户问题检索 Qdrant 知识库，拼装可注入系统提示的 RAG 上下文前缀。"""
+    if not query or not str(query).strip():
+        return ""
+    try:
+        context = format_rag_context(str(query))
+    except Exception:
+        # RAG 故障不得阻断主对话流程
+        return ""
+    if not context:
+        return ""
+    return f"{context}\n\n"
+
+
+# --- 图节点定义 ---
+def assistant_draft(state: DraftReviewState, config: RunnableConfig) -> DraftReviewState:
+    """根据用户请求生成或按反馈修订草稿，并注入长期记忆与 Qdrant RAG 知识库上下文。"""
     user_message = HumanMessage(content=state["human_request"])
     status = state.get("status", "approved")
     memory_prefix = _memory_system_prefix(config)
+    rag_prefix = _rag_system_prefix(state.get("human_request"))
+    context_prefix = f"{memory_prefix}{rag_prefix}"
 
     if status == "feedback" and state.get("human_comment"):
-        # Create a system message that incorporates the feedback as instructions
-        # rather than passing the feedback as a separate human message
+        # 将人工反馈写入系统提示作为修订指令，而不是作为单独的 human 消息传入
         system_message = SystemMessage(
             content=(
                 f"""
-        {memory_prefix}You are an AI assistant revising your previous draft. 
-        
-        FEEDBACK FROM HUMAN: "{state["human_comment"]}"
-        
-        Carefully incorporate this feedback into your response. Address all comments, 
-        corrections, or suggestions. Ensure your revised response fully integrates 
-        the feedback, improves clarity, and resolves any issues raised.
-        
-        DO NOT repeat the feedback verbatim in your response.
+        {context_prefix}你是一名 AI 助手，正在根据人工反馈修订上一版草稿。
+
+        人工反馈："{state["human_comment"]}"
+
+        请仔细将上述反馈融入你的回复：逐条回应所有意见、更正与建议；
+        确保修订后的内容完整吸收反馈、提升表达清晰度，并解决所指出的问题。
+
+        不要在回复中原样复述反馈内容。
         """
             )
         )
 
-        # Only include the original messages and system message with embedded feedback
+        # 仅保留原始消息与已嵌入反馈的系统提示
         messages = [user_message] + state["messages"] + [system_message]
 
-        # Don't add the human comment to the message history
+        # 不要把人工评语写入消息历史
         all_messages = state["messages"]
 
     else:
         system_message = SystemMessage(
             content=(
                 f"""
-        {memory_prefix}You are an AI assistant. Your goal is to fully understand and fulfill the user's 
-        request by preparing a relevant, clear, and helpful draft reply. Focus on addressing 
-        the user's needs directly and comprehensively. 
-        Do not reference any previous human feedback at this stage.
+        {context_prefix}你是一名 AI 助手。目标是充分理解并满足用户请求，
+        准备一份相关、清晰、有帮助的草稿回复。请直接、全面地回应用户需求。
+        本阶段不要引用任何此前的人工反馈。
         """
             )
         )
@@ -92,40 +108,41 @@ def assistant_draft(
 
 
 def human_feedback(state: DraftReviewState):
+    """人工审核中断占位节点：图在此暂停，等待人工批准或填写反馈后再继续。"""
     pass
 
 
-def assistant_finalize(
-    state: DraftReviewState, config: RunnableConfig
-) -> DraftReviewState:
-    # Get the most recent assistant response from the state
+def assistant_finalize(state: DraftReviewState, config: RunnableConfig) -> DraftReviewState:
+    """在人工批准后润色定稿，并再次注入记忆与 RAG 上下文，最后写入长期记忆。"""
+    # 从状态中取出最近一次助手回复
     latest_response = state["assistant_response"]
     memory_prefix = _memory_system_prefix(config)
+    rag_prefix = _rag_system_prefix(state.get("human_request"))
+    context_prefix = f"{memory_prefix}{rag_prefix}"
 
     system_message = SystemMessage(
         content=f"""
-    {memory_prefix}You are an AI assistant. The user has approved your draft. Carefully 
-    review your reply and make any final improvements to clarity, tone, and 
-    completeness. Ensure the response is polished, professional, and ready 
-    to be delivered as the final answer.
-    
-    DO NOT expand the response significantly or revert to earlier versions.
-    Focus on polishing the MOST RECENT draft that was approved.
+    {context_prefix}你是一名 AI 助手。用户已批准你的草稿。请仔细审阅回复，
+    对清晰度、语气与完整性做最终润色，确保内容专业、完善，
+    可作为最终答案交付。
+
+    不要大幅扩写，也不要回退到更早版本。
+    请聚焦于润色刚刚被批准的那一版草稿。
     """
     )
 
-    # Create a focused message list with just the original request and latest response
+    # 仅用原始请求与最新草稿构建聚焦的消息列表
     user_message = HumanMessage(content=state["human_request"])
-    assistant_message = HumanMessage(content=f"My previous draft: {latest_response}")
+    assistant_message = HumanMessage(content=f"我上一版草稿：{latest_response}")
 
-    # Use a more focused set of messages for the finalize step
+    # 定稿步骤使用更精简的消息集合
     messages = [system_message, user_message, assistant_message]
     response = model.invoke(messages)
 
-    # Add the finalized response to the message history
+    # 将定稿回复追加到消息历史
     all_messages = state["messages"] + [response]
 
-    # Persist long-term memories extracted from this completed turn.
+    # 从本轮已完成对话中抽取并持久化长期记忆
     user_id = resolve_user_id(config)
     thread_id = (config.get("configurable") or {}).get("thread_id")
     try:
@@ -139,7 +156,7 @@ def assistant_finalize(
             ),
         )
     except Exception:
-        # Memory failures must not break the main graph response.
+        # 记忆写入失败不得影响主图返回
         pass
 
     return {
@@ -149,15 +166,16 @@ def assistant_finalize(
     }
 
 
-# --- Router Function ---
+# --- 路由函数 ---
 def feedback_router(state: DraftReviewState) -> str:
+    """根据人工审核状态路由：批准则定稿，有反馈则回到草稿修订。"""
     if state["status"] == "approved":
         return "assistant_finalize"
     else:
         return "assistant_draft"
 
 
-# --- Graph Construction ---
+# --- 图构建 ---
 builder = StateGraph(DraftReviewState)
 
 # builder.add_node('start', start_node)
@@ -180,5 +198,5 @@ builder.add_edge("assistant_finalize", END)
 memory = get_short_term_memory_checkpointer()
 graph = builder.compile(interrupt_before=["human_feedback"], checkpointer=memory)
 
-# --- Exports ---
+# --- 导出 ---
 __all__ = ["graph", "DraftReviewState"]

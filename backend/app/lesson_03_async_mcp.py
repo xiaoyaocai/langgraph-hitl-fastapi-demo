@@ -1,5 +1,5 @@
-# Lesson 3: Async MCP Tools with HITL Approval
-# Async API with MCP tool approval using ainvoke()
+# 第 3 课：带 HITL 审批的异步 MCP 工具
+# 使用 ainvoke() 的异步 API，支持 MCP 工具审批
 
 from fastapi import APIRouter
 from uuid import uuid4
@@ -17,24 +17,21 @@ router = APIRouter()
 
 
 async def run_agent_and_response(input_data, config, *, user_id: str):
-    """
-    Run the agent and return a response based on the state.
-    Handles both initial requests and resuming after approval.
-    """
+    """运行 MCP Agent 并根据状态返回响应；同时覆盖首次请求与审批后的恢复执行。"""
     agent = await get_agent(user_id=user_id)
     response = await agent.ainvoke(input_data, config)
     thread_id = config["configurable"]["thread_id"]
 
-    # Check if interrupted for tool approval
+    # 检查是否因工具审批而中断
     if "__interrupt__" in response:
         interrupts = response["__interrupt__"]
         interrupt_data = interrupts[0].value
 
-        # Extract tool details
+        # 提取工具详情
         tool_name = interrupt_data.get("awaiting", "unknown")
         tool_args = interrupt_data.get("args", {})
         assistant_response = (
-            f"I want to call the tool '{tool_name}' with arguments: {tool_args}"
+            f"我希望调用工具「{tool_name}」，参数为：{tool_args}"
         )
 
         return GraphResponse(
@@ -43,7 +40,7 @@ async def run_agent_and_response(input_data, config, *, user_id: str):
             assistant_response=assistant_response,
         )
 
-    # Graph finished - extract final response and update long-term memory
+    # 图已跑完：取出最终回复并更新长期记忆
     assistant_response = response["messages"][-1].content
     try:
         process_conversation_memories(
@@ -68,9 +65,7 @@ async def run_agent_and_response(input_data, config, *, user_id: str):
 
 @router.post("/mcp/start", response_model=GraphResponse)
 async def start_mcp_agent(request: StartRequest):
-    """
-    Start a new MCP agent conversation.
-    """
+    """启动新的 MCP Agent 对话：创建 thread，提交用户消息并异步执行到中断或结束。"""
     thread_id = str(uuid4())
     user_id = resolve_user_id(explicit=request.user_id) or DEFAULT_USER_ID
     config = {"configurable": {"thread_id": thread_id, "user_id": user_id}}
@@ -81,9 +76,7 @@ async def start_mcp_agent(request: StartRequest):
 
 @router.post("/mcp/approve", response_model=GraphResponse)
 async def approve_mcp_tool(request: ApproveRequest):
-    """
-    Approve or reject a tool execution and continue the agent.
-    """
+    """批准或拒绝工具执行，并以 Command(resume=...) 继续 Agent。"""
     user_id = resolve_user_id(explicit=request.user_id) or DEFAULT_USER_ID
     config = {
         "configurable": {
