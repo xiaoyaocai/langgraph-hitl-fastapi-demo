@@ -1,0 +1,32 @@
+{
+  "mcpServers": {
+    "dev-postgresql": {
+      "command": "npx",
+      "args": ["-y", "@toolbox-sdk/server", "--prebuilt=postgres", "--stdio"],
+      "env": {
+        "POSTGRES_HOST": "192.168.184.144",
+        "POSTGRES_PORT": "5432",
+        "POSTGRES_DATABASE": "dev",
+        "POSTGRES_USER": "postgres",
+        "POSTGRES_PASSWORD": "123456"
+      }
+    },
+    "dev-mongodb": {
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server@latest"],
+      "env": {
+        "MDB_MCP_CONNECTION_STRING": "mongodb://langgraph:langgraph@192.168.184.144:27017/rag_db?authSource=admin",
+        "MDB_MCP_READ_ONLY": "false"
+      }
+    },
+    "dev-qdrant": {
+      "command": "uvx",
+      "args": ["mcp-server-qdrant"],
+      "env": {
+        "QDRANT_URL": "http://192.168.184.144:6333",
+        "QDRANT_API_KEY": "langgraph",
+        "QDRANT_READ_ONLY": "true"
+      }
+    }
+  }
+}

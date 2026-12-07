@@ -1,0 +1,74 @@
+---
+description: Python 类/方法/函数签名单行，业务作用注释必须用中文
+globs: "**/*.py"
+alwaysApply: false
+---
+
+# Python 类 / 方法 / 函数书写规范
+
+## 1. 签名单行
+
+定义函数或方法时，**整个签名（含参数与返回类型）必须写在同一行**，不要把参数拆成多行。
+
+函数体仍按正常缩进换行；本条只约束签名行。
+
+- `def` / `async def` / 类方法签名全部单行
+- 参数列表、`*`、`**kwargs`、返回注解都留在同一行
+- 不要为「可读性」把参数纵向拆开
+
+## 2. 业务作用注释（必须，中文）
+
+每个 **类、方法、函数** 都必须有注释/文档字符串，**用中文详细写明业务作用**（做什么、在什么场景用、关键业务含义），不要只复述函数名。
+
+要求：
+
+- **语言：必须使用中文**；禁止仅用英文注释说明业务作用
+- 类：说明业务职责与在系统中的角色
+- 方法/函数：说明业务目的、关键入参含义、关键返回/副作用（如有）
+- 优先使用 docstring；一行能说清也可用紧邻上方的 `#` 注释
+- 禁止空 docstring、禁止只写「xxx 函数」「处理数据」这类无信息注释
+
+## 示例
+
+```python
+# ❌ BAD：签名多行 + 无业务注释 / 英文注释
+def extract_memories(
+    messages: Sequence[Any],
+    *,
+    human_request: str | None = None,
+    assistant_response: str | None = None,
+) -> MemoryExtractionResult:
+    """Extract memories from messages."""
+    ...
+
+# ✅ GOOD：签名单行 + 中文业务作用说明
+def extract_memories(messages: Sequence[Any], *, human_request: str | None = None, assistant_response: str | None = None) -> MemoryExtractionResult:
+    """从对话消息中抽取可持久化的长期记忆条目，供后续检索与个性化回复使用。"""
+    ...
+```
+
+```python
+# ❌ BAD：签名多行 + 无中文业务说明
+async def run_agent(
+    thread_id: str,
+    user_input: str,
+) -> dict[str, Any]:
+    ...
+
+# ✅ GOOD
+async def run_agent(thread_id: str, user_input: str) -> dict[str, Any]:
+    """按 thread 续跑 HITL Agent：接收用户输入，推进图执行并返回本轮状态。"""
+    ...
+```
+
+```python
+# ❌ BAD：无业务说明 / 英文说明
+class MemoryStore:
+    """Store for long-term memories."""
+    ...
+
+# ✅ GOOD
+class MemoryStore:
+    """长期记忆仓储：负责记忆的写入、按用户检索与过期清理。"""
+    ...
+```

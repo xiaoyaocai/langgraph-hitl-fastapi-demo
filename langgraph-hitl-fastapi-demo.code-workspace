@@ -1,0 +1,26 @@
+{
+  "folders": [
+    {
+      "name": "ec-backend",
+      "path": "ec/backend"
+    },
+    {
+      "name": "backend",
+      "path": "backend"
+    },
+    {
+      "name": "ec-frontend",
+      "path": "ec/frontend"
+    },
+    {
+      "name": "repo-root",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "python.defaultInterpreterPath": "${workspaceFolder:backend}/.venv/Scripts/python.exe",
+    "python.terminal.activateEnvironment": true,
+    "python.languageServer": "Pylance",
+    "python.analysis.autoSearchPaths": true
+  }
+}

@@ -1,0 +1,29 @@
+---
+description: 本仓库 AI 研发五层资产（角色、技能、模板、工具、流程）的使用约束
+alwaysApply: true
+---
+
+# AI 研发体系（适配本仓库）
+
+逻辑分层：Workflow 定顺序，Role 定职责，Skill 定做法，Template 定交付，Tool 提供执行能力。`rules/`、`skills/`、`commands/` 是 Cursor 入口；`agents/`、`templates/`、`workflows/`、`tools/` 由本规则与对应 Skill/Command 主动读取，不会仅因建目录就自动执行。
+
+## 技术栈
+
+- `backend/`：FastAPI + LangGraph HITL（阻塞 / SSE / MCP），端口 8000
+- `frontend/`：React（react-scripts）
+- `ec/`：选品智能体，后端分层 api/agent/orchestration/analyst/skills/tools/domain，前端 Vite（5173）
+- 数据只走开发环境 MCP：`dev-postgresql`（库 `dev`）、`dev-mongodb`（`rag_db.lg_agent`）、`dev-qdrant`（只读检索）。配置在 `.cursor/mcp.json`。没有生产 MCP，禁止把这些服务器改指向生产。应用密钥放 `.env`，不要写进源码
+
+## 何时走完整流程
+
+仅当用户要求新功能、缺陷修复、发版、按模块做后端审查，或调用 `/feature-development`、`/bugfix`、`/release`、`/backend-review` 时，先读 `.cursor/workflows/` 下对应文件并按阶段执行。后端审查对应 `backend-review.md`。
+
+日常小改、问答、单文件修补：只遵守编码规则，不要生成 PRD 或整套设计文档。
+
+## 人工审批
+
+新功能在技术方案被用户确认前，禁止改业务代码。缺陷修复可先定位再改，但破坏性数据操作（DROP、改角色、清集合）必须先问。
+
+## 编码
+
+Python 签名与中文业务注释见 `python-function-signature-one-line`。交付文档按 `.cursor/templates/` 填写，默认写到 `docs/ai/<slug>/`，且仅在走流程时创建。
